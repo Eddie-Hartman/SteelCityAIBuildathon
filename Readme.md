@@ -4,13 +4,14 @@ This is a starter for the Steel City AI build-a-thon, generated from the AppFram
 
 ## Quick start
 
-Install the .NET 10 SDK. From this directory:
+Install the .NET 10 SDK. Then run these commands from this directory:
 
 ```sh
+dotnet workload install wasm-tools
 dotnet run --project SteelCityAIBuildathon/SteelCityAIBuildathon.csproj --launch-profile http
 ```
 
-Open the localhost URL printed by the app. This is the fastest route for the workshop; you do not need the MAUI workloads or Aspire dashboard to work on the browser app. Start in `SteelCityAIBuildathon.Shared/Pages/Index.razor` when requirements arrive.
+Open the localhost URL printed by the app. This is the fastest route for the workshop; WebAssembly tools are required to link the browser SQLite library, but you do not need the MAUI workloads or Aspire dashboard to work on the browser app. Start in `SteelCityAIBuildathon.Shared/Pages/Index.razor` when requirements arrive.
 
 ## Architecture
 
