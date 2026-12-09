@@ -1,0 +1,173 @@
+@page "/operations"
+@inject IJSRuntime JS
+@using System.Globalization
+@using System.Text.Json
+
+<PageTitle>Operations | Salty Pawz</PageTitle>
+
+<MudStack Spacing="3" Class="py-4">
+    <div>
+        <MudText Typo="Typo.overline" Color="Color.Primary">SALTY PAWZ</MudText>
+        <MudText Typo="Typo.h4" HtmlTag="h1">Operations dashboard</MudText>
+        <MudText>Plan one packing batch, then give Wanda a short list of decisions.</MudText>
+    </div>
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+    }
+    <div role="status">@_notice</div>
+
+    @if (_loaded)
+    {
+        var open = OpenOrders.ToList();
+        var reviews = _messages.Where(m => !m.Reviewed && m.Queue == WorkshopInbox.Review).ToList();
+        var counts = open.GroupBy(o => o.Product).ToDictionary(g => g.Key, g => g.Sum(o => (long)o.Quantity));
+        var mixed = counts.GetValueOrDefault("Party Pooch");
+        var flavors = new (string Flavor, long Count)[]
+        {
+            ("Chicken", 12 * counts.GetValueOrDefault("Chicken Cuties") + 4 * mixed),
+            ("Lamb", 12 * counts.GetValueOrDefault("Lamb Lovies") + 4 * mixed),
+            ("Bison", 12 * counts.GetValueOrDefault("Bison Bites") + 4 * mixed)
+        };
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="4"><MudPaper Outlined="true" Class="pa-3"><MudText Typo="Typo.h5">@open.Count</MudText><MudText>Open orders</MudText></MudPaper></MudItem>
+            <MudItem xs="12" sm="4"><MudPaper Outlined="true" Class="pa-3"><MudText Typo="Typo.h5">@open.Sum(o => (long)o.Quantity)</MudText><MudText>Pouches to pack</MudText></MudPaper></MudItem>
+            <MudItem xs="12" sm="4"><MudPaper Outlined="true" Class="pa-3"><MudText Typo="Typo.h5">@reviews.Count</MudText><MudText>Decisions for Wanda</MudText></MudPaper></MudItem>
+        </MudGrid>
+
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudStack Spacing="2">
+                <MudText Typo="Typo.h6" HtmlTag="h2">Packing queue</MudText>
+                @if (open.Count == 0)
+                {
+                    <MudText>No open orders. The imported week already shipped. Add a new workshop order to try the queue.</MudText>
+                    <MudButton Href="workshop-data" Variant="Variant.Outlined" Style="align-self: flex-start;">Manage orders</MudButton>
+                }
+                else
+                {
+                    <MudText>Open order value: @open.Sum(o => o.Total).ToString("C", UsCulture), before shipping.</MudText>
+                    <MudText>Batch totals: @string.Join(", ", flavors.Select(f => $"{f.Count} {f.Flavor.ToLowerInvariant()} treats")).</MudText>
+                    <MudText Typo="Typo.body2">Party Pooch needs four treats of each flavor per pouch.</MudText>
+                    <MudButton OnClick="@(() => CopyPackingListAsync(counts, flavors))" Variant="Variant.Outlined" Style="align-self: flex-start;">Copy packing list</MudButton>
+                    <div style="overflow: auto; max-height: 24rem;">
+                        <MudSimpleTable Dense="true" Hover="true">
+                            <thead><tr><th scope="col">Order</th><th scope="col">Date</th><th scope="col">Product</th><th scope="col">Pouches</th><th scope="col">Status</th><th scope="col">Next step</th></tr></thead>
+                            <tbody>
+                            @foreach (var order in open)
+                            {
+                                var next = order.Status == "New" ? "Preparing" : "Shipped";
+                                <tr @key="order.Id">
+                                    <td>@order.Id</td><td>@order.Date</td><td>@order.Product</td><td>@order.Quantity</td><td>@order.Status</td>
+                                    <td>
+                                        <MudButton Size="Size.Small" Disabled="@_saving" OnClick="@(() => AdvanceAsync(order, next))"
+                                                   aria-label="@(next == "Preparing" ? $"Start packing {order.Id}" : $"Record {order.Id} shipped")">
+                                            @(next == "Preparing" ? "Start packing" : "Record shipped")
+                                        </MudButton>
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </MudSimpleTable>
+                    </div>
+                    <MudText Typo="Typo.body2">Status changes are local. No labels, notifications, or shipments are created.</MudText>
+                }
+            </MudStack>
+        </MudPaper>
+
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudStack Spacing="2">
+                <MudText Typo="Typo.h6" HtmlTag="h2">Needs Wanda’s review</MudText>
+                @if (reviews.Count == 0)
+                {
+                    <MudText>No messages are waiting for Wanda in this queue.</MudText>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (var message in reviews.Take(5))
+                        {
+                            <li>@message.Subject</li>
+                        }
+                    </ul>
+                    @if (reviews.Count > 5)
+                    {
+                        <MudText Typo="Typo.body2">Plus @(reviews.Count - 5) more in the inbox.</MudText>
+                    }
+                }
+                <MudButton Href="wanda-inbox" Color="Color.Primary" Variant="Variant.Outlined" Style="align-self: flex-start;">Review in inbox</MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    private static readonly CultureInfo UsCulture = CultureInfo.GetCultureInfo("en-US");
+    private List<WorkshopOrder> _orders = [];
+    private List<WorkshopMessage> _messages = [];
+    private bool _loaded;
+    private bool _saving;
+    private string? _error;
+    private string _notice = "";
+
+    private IEnumerable<WorkshopOrder> OpenOrders => _orders.Where(o => o.Status is "New" or "Preparing")
+        .OrderBy(o => o.Date, StringComparer.Ordinal).ThenBy(o => o.Id, StringComparer.Ordinal);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _orders = await WorkshopStore.ReadOrdersAsync(JS);
+            _messages = await WorkshopStore.ReadMessagesAsync(JS);
+            _loaded = true;
+        }
+        catch (Exception ex) when (ex is JSException or JsonException)
+        {
+            _error = "Workshop data could not be opened in this browser.";
+        }
+    }
+
+    private async Task AdvanceAsync(WorkshopOrder order, string status)
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        _notice = "";
+        try
+        {
+            var next = _orders.Select(o => o.Id == order.Id ? o with { Status = status } : o).ToList();
+            await WorkshopStore.SaveOrdersAsync(JS, next);
+            _orders = next;
+            _notice = $"Recorded {order.Id} as {status.ToLowerInvariant()}.";
+        }
+        catch (JSException)
+        {
+            _error = "The order status wasn’t saved. Check browser storage and try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CopyPackingListAsync(Dictionary<string, long> counts, IEnumerable<(string Flavor, long Count)> flavors)
+    {
+        var pouches = counts.OrderBy(v => v.Key).Select(v => $"- {v.Value} × {v.Key}");
+        var treats = flavors.Select(f => $"- {f.Count} {f.Flavor.ToLowerInvariant()} treats");
+        var list = string.Join(Environment.NewLine, new[] { "Salty Pawz packing list", "Pouches" }
+            .Concat(pouches).Append("Treats to bake").Concat(treats));
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", list);
+            _notice = "Packing list copied.";
+        }
+        catch (JSException)
+        {
+            _notice = "Clipboard unavailable. The batch totals are still visible.";
+        }
+    }
+}
