@@ -1,0 +1,23 @@
+<th scope="col" aria-sort="@Direction">
+    <MudButton Size="Size.Small" Color="Color.Inherit" aria-label="@($"Sort by {Label}")"
+               Style="padding-inline: 0; min-width: auto; text-transform: none; white-space: nowrap;"
+               OnClick="@(() => Changed.InvokeAsync(Column))">
+        @Label
+        @if (IsActive)
+        {
+            <MudIcon Icon="@(Descending ? Icons.Material.Filled.ArrowDownward : Icons.Material.Filled.ArrowUpward)"
+                     Size="Size.Small" Class="ms-1" />
+        }
+    </MudButton>
+</th>
+
+@code {
+    [Parameter, EditorRequired] public string Column { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? ActiveColumn { get; set; }
+    [Parameter] public bool Descending { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Changed { get; set; }
+
+    private bool IsActive => Column == ActiveColumn;
+    private string? Direction => IsActive ? (Descending ? "descending" : "ascending") : null;
+}

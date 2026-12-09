@@ -19,7 +19,7 @@
 
     @if (_loaded)
     {
-        var open = OpenOrders.ToList();
+        var open = _packingSort.Apply(OpenOrders, WorkshopSort.OrderKey).ToList();
         var reviews = _messages.Where(m => !m.Reviewed && m.Queue == WorkshopInbox.Review).ToList();
         var counts = open.GroupBy(o => o.Product).ToDictionary(g => g.Key, g => g.Sum(o => (long)o.Quantity));
         var mixed = counts.GetValueOrDefault("Party Pooch");
@@ -52,7 +52,16 @@
                     <MudButton OnClick="@(() => CopyPackingListAsync(counts, flavors))" Variant="Variant.Outlined" Style="align-self: flex-start;">Copy packing list</MudButton>
                     <div style="overflow: auto; max-height: 24rem;">
                         <MudSimpleTable Dense="true" Hover="true">
-                            <thead><tr><th scope="col">Order</th><th scope="col">Date</th><th scope="col">Product</th><th scope="col">Pouches</th><th scope="col">Status</th><th scope="col">Next step</th></tr></thead>
+                            <thead>
+                        <tr>
+                            <WorkshopSortHeader Column="order" Label="Order" ActiveColumn="@_packingSort.Column" Descending="@_packingSort.Descending" Changed="@_packingSort.Select" />
+                            <WorkshopSortHeader Column="date" Label="Date" ActiveColumn="@_packingSort.Column" Descending="@_packingSort.Descending" Changed="@_packingSort.Select" />
+                            <WorkshopSortHeader Column="product" Label="Product" ActiveColumn="@_packingSort.Column" Descending="@_packingSort.Descending" Changed="@_packingSort.Select" />
+                            <WorkshopSortHeader Column="quantity" Label="Pouches" ActiveColumn="@_packingSort.Column" Descending="@_packingSort.Descending" Changed="@_packingSort.Select" />
+                            <WorkshopSortHeader Column="status" Label="Status" ActiveColumn="@_packingSort.Column" Descending="@_packingSort.Descending" Changed="@_packingSort.Select" />
+                            <th scope="col">Next step</th>
+                        </tr>
+                    </thead>
                             <tbody>
                             @foreach (var order in open)
                             {
@@ -105,6 +114,7 @@
     private static readonly CultureInfo UsCulture = CultureInfo.GetCultureInfo("en-US");
     private List<WorkshopOrder> _orders = [];
     private List<WorkshopMessage> _messages = [];
+    private readonly WorkshopSort _packingSort = new("date");
     private bool _loaded;
     private bool _saving;
     private string? _error;
