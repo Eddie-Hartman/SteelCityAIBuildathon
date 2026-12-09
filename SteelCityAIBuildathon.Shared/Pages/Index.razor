@@ -1,7 +1,41 @@
-﻿@page "/"
+@page "/"
 
-<PageTitle>Index</PageTitle>
+<PageTitle>Salty Pawz | Steel City AI</PageTitle>
 
-<MudText Typo="Typo.h3" GutterBottom="true">Hello, world!</MudText>
-<MudText Class="mb-8">Welcome to your new app, powered by MudBlazor!</MudText>
-<MudAlert Severity="Severity.Normal">You can find documentation and examples on our website here: <MudLink Href="https://mudblazor.com" Typo="Typo.body2" Color="Color.Inherit"><b>www.mudblazor.com</b></MudLink></MudAlert>
+<MudStack Spacing="4" Class="py-4">
+    <div>
+        <MudText Typo="Typo.overline" Color="Color.Primary">SALTY PAWZ · STEEL CITY AI BUILD-A-THON</MudText>
+        <MudText Typo="Typo.h3" HtmlTag="h1" GutterBottom="true">Give Wanda her Sundays back</MudText>
+        <MudText>Handle repeat questions faster without rushing the decisions that need Wanda.</MudText>
+    </div>
+    <div>
+        <MudButton Href="wanda-inbox" Color="Color.Primary" Variant="Variant.Filled">Open Wanda’s Inbox</MudButton>
+    </div>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" sm="6">
+            <MudPaper Outlined="true" Class="pa-4 h-100">
+                <MudText Typo="Typo.h6" HtmlTag="h2" GutterBottom="true">1. How we’d scale it</MudText>
+                <MudText>Standardize repeat answers and review exceptions together instead of responding to every interruption. Protect a day off first, then check bake capacity and budget for paid help before promising wholesale or larger orders.</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudPaper Outlined="true" Class="pa-4 h-100">
+                <MudText Typo="Typo.h6" HtmlTag="h2" GutterBottom="true">2. What we built</MudText>
+                <MudText>Wanda’s Inbox groups 20 anonymized workshop messages and gives each an editable draft. Try the grain-free question, the stalled shipment, and the 60-pouch request. Notice which answer comes from the facts card and which decisions stay with Wanda.</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudPaper Outlined="true" Class="pa-4 h-100">
+                <MudText Typo="Typo.h6" HtmlTag="h2" GutterBottom="true">3. What changes for Wanda</MudText>
+                <MudText>Wanda logged 2 hours and 45 minutes in two dedicated Tuesday reply blocks. That is the baseline, not claimed savings. Time the same messages with and without the inbox, and check that exceptions still reach Wanda before using any time saved to take on more orders.</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudPaper Outlined="true" Class="pa-4 h-100">
+                <MudText Typo="Typo.h6" HtmlTag="h2" GutterBottom="true">4. Thinking or routine?</MudText>
+                <MudText>Sorting the sample inbox and looking up approved facts don’t need AI. AI can help interpret a messy question and draft wording from those facts. The demo uses preset drafts and an optional copyable AI prompt. Wanda reviews every reply; the app never sends anything.</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudStack>

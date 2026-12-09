@@ -1,0 +1,129 @@
+@page "/wanda-inbox"
+@inject IJSRuntime JS
+
+<PageTitle>Wanda’s Inbox | Salty Pawz</PageTitle>
+
+<MudStack Spacing="3" Class="py-3">
+    <div>
+        <MudText Typo="Typo.overline" Color="Color.Primary">SALTY PAWZ · WORKSHOP DEMO</MudText>
+        <MudText Typo="Typo.h3" HtmlTag="h1">Wanda’s Inbox</MudText>
+        <MudText>A calmer way to handle routine questions and catch the requests that need Wanda.</MudText>
+    </div>
+
+    <MudAlert Severity="Severity.Info" Dense="true">
+        20 anonymized workshop messages. Drafts are examples, not live AI output. Nothing is sent or uploaded.
+    </MudAlert>
+
+    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" aria-label="Filter messages">
+        @foreach (var queue in Queues)
+        {
+            <MudButton Variant="@(_queue == queue ? Variant.Filled : Variant.Outlined)"
+                       Color="Color.Primary" aria-pressed="@(_queue == queue ? "true" : "false")"
+                       OnClick="@(() => Filter(queue))">
+                @queue · @Count(queue)
+            </MudButton>
+        }
+    </MudStack>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="4">
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudText Typo="Typo.h6" HtmlTag="h2">Messages</MudText>
+                <div style="max-height: 21rem; overflow-y: auto;">
+                    <MudStack Spacing="1">
+                        @foreach (var message in VisibleMessages)
+                        {
+                            <MudButton FullWidth="true" Style="justify-content: flex-start; text-align: left;"
+                                       Variant="@(_selected.Id == message.Id ? Variant.Filled : Variant.Text)"
+                                       Color="@(_selected.Id == message.Id ? Color.Primary : Color.Default)"
+                                       aria-pressed="@(_selected.Id == message.Id ? "true" : "false")"
+                                       OnClick="@(() => Select(message))">
+                                @if (_reviewed.Contains(message.Id))
+                                {
+                                    <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Class="me-1" />
+                                }
+                                @message.Subject
+                            </MudButton>
+                        }
+                    </MudStack>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudStack Spacing="2">
+                    <MudText Typo="Typo.overline" Color="Color.Primary">@_selected.Channel · @_selected.Queue</MudText>
+                    <MudText Typo="Typo.h5" HtmlTag="h2">@_selected.Subject</MudText>
+                    <MudText>@_selected.Body</MudText>
+                    <MudAlert Severity="@(_selected.Queue == WorkshopInbox.Routine ? Severity.Info : Severity.Warning)" Dense="true">
+                        @_selected.ReviewNote
+                    </MudAlert>
+                    <MudTextField T="string" @key="_selected.Id" @bind-Value="_draft" Immediate="true" Lines="5"
+                                  Label="Editable draft" Variant="Variant.Outlined" />
+                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_reviewed.Contains(_selected.Id))"
+                                   OnClick="MarkReviewed">Mark reviewed</MudButton>
+                        <MudButton Variant="Variant.Outlined" Disabled="@(string.IsNullOrWhiteSpace(_draft))"
+                                   OnClick="@(() => CopyAsync(_draft, "Draft copied."))">Copy draft</MudButton>
+                        <MudButton Variant="Variant.Text" OnClick="@(() => CopyAsync(WorkshopInbox.CreateAiPrompt(_selected), "AI prompt copied. Paste it into your preferred AI tool."))">Copy AI prompt</MudButton>
+                    </MudStack>
+                    <MudText Typo="Typo.caption">Optional: paste the AI prompt into your preferred tool, then review and paste the result here. This page never calls an AI service.</MudText>
+                    <div role="status">@_status</div>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudStack>
+
+@code {
+    private const string All = "All";
+    private static readonly string[] Queues = [All, WorkshopInbox.Routine, WorkshopInbox.Review, WorkshopInbox.Operations];
+    private readonly HashSet<int> _reviewed = [];
+    private readonly Dictionary<int, string> _edits = [];
+    private WorkshopMessage _selected = WorkshopInbox.Messages[0];
+    private string _queue = All;
+    private string _draft = WorkshopInbox.Messages[0].Draft;
+    private string _status = "";
+
+    private IEnumerable<WorkshopMessage> VisibleMessages =>
+        WorkshopInbox.Messages.Where(m => _queue == All || m.Queue == _queue);
+
+    private static int Count(string queue) => WorkshopInbox.Messages.Count(m => queue == All || m.Queue == queue);
+
+    private void Filter(string queue)
+    {
+        _queue = queue;
+        if (!VisibleMessages.Contains(_selected))
+        {
+            Select(VisibleMessages.First());
+        }
+    }
+
+    private void Select(WorkshopMessage message)
+    {
+        _edits[_selected.Id] = _draft;
+        _selected = message;
+        _draft = _edits.GetValueOrDefault(message.Id, message.Draft);
+        _status = _reviewed.Contains(message.Id) ? "Reviewed in this session. Nothing was sent." : "";
+    }
+
+    private void MarkReviewed()
+    {
+        _reviewed.Add(_selected.Id);
+        _status = "Reviewed in this session. Nothing was sent.";
+    }
+
+    private async Task CopyAsync(string value, string success)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
+            _status = success;
+        }
+        catch (JSException)
+        {
+            _status = "Clipboard unavailable. The draft can still be selected and copied manually.";
+        }
+    }
+}
