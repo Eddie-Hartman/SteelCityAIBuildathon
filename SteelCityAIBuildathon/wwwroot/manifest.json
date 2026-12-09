@@ -1,0 +1,16 @@
+{
+  "name": "SteelCityAIBuildathon",
+  "short_name": "SteelCityAIBuildathon",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#03173d",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "_content/SteelCityAIBuildathon.Shared/app-icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+@inherits LayoutComponentBase
+
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager NavigationManager
+@inject SteelCityAIBuildathonUserPrefService SteelCityAIBuildathonUserPrefService
+@inject IUpdateAvailableComponent UpdateAvailableComponent
+
+<MudThemeProvider @ref="@_mudThemeProvider" Theme="CustomTheme" @bind-IsDarkMode="@_isDarkMode" />
+<MudPopoverProvider/>
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="0">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
+        <MudSpacer />
+        <MudSwitch Value="@_isDarkMode"
+        ValueChanged="ToggleDarkMode"
+        Disabled="_savingPreferences"
+        Color="Color.Info"
+        Class="ma-4"
+        ThumbIcon="@(_isDarkMode ? Icons.Material.Filled.DarkMode : Icons.Material.Filled.LightMode)"
+        T="bool" />
+    </MudAppBar>
+    <MudDrawer @bind-Open="_drawerOpen" Elevation="1">
+        <MudDrawerHeader>
+            <MudText Typo="Typo.h6">SteelCityAIBuildathon</MudText>
+        </MudDrawerHeader>
+        <NavMenu />
+        <MudDrawerHeader Style="position:absolute; bottom:0">
+            <MudStack>
+                <MudTooltip Text=@assemblyVersion Placement="Placement.Right">
+                    <MudText>Version: @string.Concat(assemblyVersion.Skip(11).Take(7))</MudText>
+                    <MudText @onclick="BuildDateClicked">Build Date: @string.Concat(assemblyVersion.Take(10))</MudText>
+                </MudTooltip>
+            </MudStack>
+        </MudDrawerHeader>
+    </MudDrawer>
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="my-4 pt-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+    @if (UpdateAvailableComponent.GetUpdateAvailableComponentType() is not null)
+    {
+        <DynamicComponent Type="@UpdateAvailableComponent.GetUpdateAvailableComponentType()" />
+    }
+</MudLayout>
+
+@code
+{
+    bool _drawerOpen = true;
+    bool _isDarkMode;
+    bool _savingPreferences;
+    MudThemeProvider? _mudThemeProvider;
+    string assemblyVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+    const int clicksRequired = 10;
+    const int withinSeconds = 3;
+    Queue<DateTime> buildVersionClickTimes = new Queue<DateTime>(clicksRequired);
+
+    /// <summary>
+    /// TODO Custom theming for MudBlazor.
+    /// </summary>
+    /// <remarks>
+    /// Be sure to just use hex codes and don't make a new MudColor. MudBlazor will handle filling out the palette for you.
+    /// </remarks>
+    MudTheme CustomTheme = new MudTheme()
+    {
+        PaletteLight = new PaletteLight()
+        {
+            Primary = "#266DD3",
+            AppbarBackground = "#266DD3"
+        },
+        PaletteDark = new PaletteDark()
+        {
+            Primary = "#266DD3",
+        }
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (_mudThemeProvider is not null)
+            {
+                // Preferences are initialized before the layout is mounted.
+                Configuration? config = SteelCityAIBuildathonUserPrefService.GetConfiguration();
+                var darkMode = await _mudThemeProvider.GetSystemDarkModeAsync();
+
+                if (config!.EnableDarkMode is not null)
+                {
+                    _isDarkMode = (bool)config.EnableDarkMode;
+                }
+                else
+                {
+                    _isDarkMode = darkMode;
+                }
+            }
+            StateHasChanged();
+        }
+    }
+
+    void DrawerToggle()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+
+    async Task BuildDateClicked()
+    {
+        if (buildVersionClickTimes.Count == clicksRequired)
+        {
+            // Check the difference between the first and last elements
+            DateTime first = buildVersionClickTimes.Peek();
+            DateTime last = buildVersionClickTimes.ToArray()[buildVersionClickTimes.Count - 1]; // Convert queue to array to access the last element
+
+            int difference = (int)(last - first).TotalSeconds;
+            buildVersionClickTimes.Dequeue();
+            if (difference < withinSeconds)
+            {
+                await ShowSettingsPopup();
+            }
+        }
+
+        // Enqueue the current time
+        buildVersionClickTimes.Enqueue(DateTime.Now);
+    }
+
+    async Task ShowSettingsPopup()
+    {
+        bool? dialogResult = await DialogService.ShowMessageBoxAsync("Navigate to settings page?", "Hit cancel if you're seeing this prompt by mistake.", "Settings", "Cancel",
+            options: new DialogOptions()
+            {
+                BackdropClick = false
+            });
+        if (dialogResult is null || !dialogResult.Value)
+        {
+            buildVersionClickTimes.Dequeue();
+            return;
+        }
+
+        NavigationManager.NavigateTo("settings");
+    }
+
+    async Task ToggleDarkMode(bool newValue)
+    {
+        if (_savingPreferences)
+        {
+            return;
+        }
+
+        _savingPreferences = true;
+        try
+        {
+            Configuration config = SteelCityAIBuildathonUserPrefService.GetConfiguration();
+            config.EnableDarkMode = newValue;
+            await SteelCityAIBuildathonUserPrefService.UpdateConfigurationAsync(config);
+            _isDarkMode = newValue;
+        }
+        catch (IOException error)
+        {
+            Snackbar.Add(error.Message, Severity.Error);
+        }
+        catch (Exception)
+        {
+            Snackbar.Add("The theme could not be saved. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _savingPreferences = false;
+        }
+    }
+}

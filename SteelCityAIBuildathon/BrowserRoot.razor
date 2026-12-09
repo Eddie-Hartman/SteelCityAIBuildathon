@@ -1,0 +1,47 @@
+@inject SteelCityAIBuildathonUserPrefService UserPreferences
+@inject NavigationManager Navigation
+@inject ILogger<BrowserRoot> Logger
+
+@if (_error is not null)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+        <MudText Typo="Typo.h5" GutterBottom>Unable to open local data</MudText>
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Reload">Reload</MudButton>
+    </MudContainer>
+}
+else if (_ready)
+{
+    <App />
+}
+else
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8" aria-live="polite">
+        <MudText GutterBottom>Opening local data...</MudText>
+        <MudProgressLinear Indeterminate Color="Color.Primary" />
+    </MudContainer>
+}
+
+@code
+{
+    private bool _ready;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await UserPreferences.InitializeAsync();
+            _ready = true;
+        }
+        catch (Exception error)
+        {
+            Logger.LogError(error, "Local database initialization failed.");
+            _error = error is IOException or InvalidOperationException
+                ? error.Message
+                : "Local data could not be opened. Use a current browser with storage enabled on HTTPS or localhost, then reload. Details are available in the browser console.";
+        }
+    }
+
+    private void Reload() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+}

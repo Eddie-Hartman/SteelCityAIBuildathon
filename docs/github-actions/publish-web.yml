@@ -1,0 +1,69 @@
+# Reference only. See README.md before copying into .github/workflows/publish-web.yml.
+name: Publish web reference
+
+on:
+  workflow_dispatch:
+    inputs:
+      path_base:
+        description: 'Hosting base path, with leading/trailing slashes (for example / or /my-app/)'
+        required: true
+        default: '/'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET 10
+        id: dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+          global-json-file: ${{ hashFiles('global.json') != '' && 'global.json' || '' }}
+
+      - name: Select installed .NET 10 SDK when unpinned
+        if: ${{ hashFiles('global.json') == '' }}
+        run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch
+
+      - name: Install WebAssembly tools
+        run: dotnet workload install wasm-tools
+
+      # Change the source before publishing so the PWA asset hashes match index.html.
+      - name: Set hosting base path
+        env:
+          PATH_BASE: ${{ inputs.path_base }}
+        run: |
+          if ($env:PATH_BASE -cnotmatch '^/(?:[A-Za-z0-9_-]+/)*$') {
+              throw 'Use / or a slash-delimited path such as /my-app/.'
+          }
+          $indexPath = 'SteelCityAIBuildathon/wwwroot/index.html'
+          $content = Get-Content -LiteralPath $indexPath -Raw
+          if (-not $content.Contains('<base href="/" />')) {
+              throw 'Expected the default base href in index.html. Adapt this example to your app.'
+          }
+          $content = $content.Replace('<base href="/" />', "<base href=`"$env:PATH_BASE`" />")
+          Set-Content -LiteralPath $indexPath -Value $content -NoNewline -Encoding utf8
+
+      - name: Publish web app
+        run: dotnet publish ./SteelCityAIBuildathon/SteelCityAIBuildathon.csproj --configuration Release --output ./artifacts/web -warnaserror
+
+      - name: Upload static site
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-site
+          path: artifacts/web
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14

@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="docs/github-actions/README.md" />
+    <File Path="docs/github-actions/publish-web.yml" />
+    <File Path="docs/github-actions/deploy-iis.yml" />
+    <File Path="Readme.md" />
+  </Folder>
+  <Project Path="SteelCityAIBuildathon.Shared/SteelCityAIBuildathon.Shared.csproj" />
+  <Project Path="SteelCityAIBuildathon/SteelCityAIBuildathon.csproj" />
+  <Project Path="SteelCityAIBuildathonData/SteelCityAIBuildathonData.csproj" />
+  <Project Path="SteelCityAIBuildathonHybrid/SteelCityAIBuildathonHybrid.csproj">
+    <Deploy Solution="Debug|*" />
+  </Project>
+  <Project Path="AppHost/AppHost.csproj" />
+</Solution>

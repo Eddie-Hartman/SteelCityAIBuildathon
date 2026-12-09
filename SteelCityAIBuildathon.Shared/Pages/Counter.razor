@@ -1,0 +1,82 @@
+@page "/counter"
+
+@inject IFrameworkDbContextFactory<SteelCityAIBuildathonDbContext> SteelCityAIBuildathonDbContextFactory
+@inject ILogger<Counter> Logger
+
+<PageTitle>Counter</PageTitle>
+
+<MudText Typo="Typo.h3" GutterBottom="true">Counter</MudText>
+<MudText>This example lets you click a button that will increase in count and save to the database.</MudText>
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">@_error</MudAlert>
+}
+@if (_loaded)
+{
+    <MudText Class="mb-4">Current count: @_count</MudText>
+}
+else
+{
+    <MudText Class="mb-4">@(_isBusy ? "Loading count..." : "The count could not be loaded.")</MudText>
+}
+<SteelCityAIBuildathonButton Disabled="@(_isBusy || !_loaded)" OnClick="IncrementCount">Click me</SteelCityAIBuildathonButton>
+<SteelCityAIBuildathonButton Disabled="@(_isBusy || !_loaded)" OnClick="ResetCount">Reset</SteelCityAIBuildathonButton>
+
+@code
+{
+    private int _count;
+    private bool _loaded;
+    private bool _isBusy;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => RunOperation(async () =>
+    {
+        await using var context = await SteelCityAIBuildathonDbContextFactory.CreateDbContextAsync();
+        _count = (await context.Counts.AsNoTracking().FirstOrDefaultAsync())?.ClickCount ?? 0;
+        _loaded = true;
+    }, "The count could not be loaded. Reload this page to try again.");
+
+    private Task IncrementCount() => SaveCount(value => value + 1);
+
+    private Task ResetCount() => SaveCount(_ => 0);
+
+    private Task SaveCount(Func<int, int> update) => RunOperation(async () =>
+    {
+        await using var context = await SteelCityAIBuildathonDbContextFactory.CreateDbContextAsync();
+        var count = await context.Counts.FirstOrDefaultAsync();
+        if (count is null)
+        {
+            count = new Count();
+            context.Counts.Add(count);
+        }
+        count.ClickCount = update(count.ClickCount);
+        await context.SaveChangesAsync();
+
+        // Display only the value whose database save and browser persistence have completed.
+        _count = count.ClickCount;
+    }, "The count could not be saved. Reload this page to try again.");
+
+    private async Task RunOperation(Func<Task> operation, string errorMessage)
+    {
+        if (_isBusy)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await operation();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Counter operation failed");
+            _error = exception is IOException ? exception.Message : errorMessage;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+}

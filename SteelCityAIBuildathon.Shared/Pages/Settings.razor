@@ -1,0 +1,149 @@
+@page "/settings"
+
+@inject IFrameworkDbContextFactory<SteelCityAIBuildathonDbContext> SteelCityAIBuildathonDbContextFactory
+@inject IDialogService DialogService
+@inject NavigationManager NavigationManager
+@inject ILogger<Settings> Logger
+
+<PageTitle>Settings</PageTitle>
+
+<MudText>This page and the pages linked here are not intended for typical use by users. Please do not use them unless directed to do so. There is a strong potential for data loss if this and the related pages are misused.</MudText>
+
+<MudStack>
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+    }
+    @if (_isBusy)
+    {
+        <MudProgressLinear Indeterminate="true" aria-label="Updating offline data" />
+    }
+    <MudStack Row>
+        <SteelCityAIBuildathonButton Class="mt-8" StartIcon="@Icons.Material.Filled.Delete" Disabled="_isBusy" OnClick="DeleteOfflineData"
+            Color="Color.Error">Delete All Offline Data</SteelCityAIBuildathonButton>
+        <SteelCityAIBuildathonButton Class="mt-8" StartIcon="@Icons.Material.Filled.Download" Disabled="_isBusy"
+            OnClick="DownloadBackup">Download Offline Data</SteelCityAIBuildathonButton>
+    </MudStack>
+
+    <MudText>Restore a database backup up to 256 MiB. Keep a current backup before restoring.</MudText>
+    <MudFileUpload T="IBrowserFile" Accept=".db" FilesChanged="SelectBackup" Disabled="_isBusy">
+        <CustomContent>
+            <SteelCityAIBuildathonButton StartIcon="@Icons.Material.Filled.CloudUpload" Disabled="_isBusy" OnClick="@context.OpenFilePickerAsync">
+                Choose Database Backup
+            </SteelCityAIBuildathonButton>
+        </CustomContent>
+        <SelectedTemplate />
+    </MudFileUpload>
+</MudStack>
+
+@if (_file is not null)
+{
+    <MudList T="string">
+        <MudListItem Icon="@Icons.Material.Filled.AttachFile" @key="_file">
+            @_file.Name <code>@_file.Size bytes</code>
+        </MudListItem>
+    </MudList>
+
+    <SteelCityAIBuildathonButton Class="my-4" Disabled="_isBusy" OnClick="RestoreDatabase">Restore Database</SteelCityAIBuildathonButton>
+}
+
+@code
+{
+    private const long MaxBackupBytes = 256L * 1024 * 1024;
+    private IBrowserFile? _file;
+    private bool _isBusy;
+    private string? _error;
+
+    private Task DownloadBackup() => RunOperation(async () =>
+    {
+        // Resolve the current snapshot when requested; a URL captured on page load can become stale.
+        var databaseBackupUrl = await SteelCityAIBuildathonDbContextFactory.GetDatabaseLocation();
+        if (databaseBackupUrl is null)
+        {
+            _error = "There is no offline database available to download.";
+            return;
+        }
+        await SteelCityAIBuildathonDbContextFactory.DownloadBackup(databaseBackupUrl);
+    }, "The backup could not be downloaded. Try again.");
+
+    private Task DeleteOfflineData() => RunOperation(async () =>
+    {
+        var result = await DialogService.ShowMessageBoxAsync("Are you sure?", "You are deleting all locally stored data. This data cannot be recovered.", "Delete", "Cancel");
+        if (result != true)
+        {
+            return;
+        }
+
+        await SteelCityAIBuildathonDbContextFactory.ClearData();
+        NavigationManager.NavigateTo("settings", true);
+    }, "Offline data could not be deleted. Try again.");
+
+    private void SelectBackup(IBrowserFile? file)
+    {
+        if (_isBusy)
+        {
+            return;
+        }
+
+        _error = null;
+        _file = file;
+        if (file?.Size > MaxBackupBytes)
+        {
+            _error = "This backup is larger than 256 MiB. Choose a smaller backup.";
+            _file = null;
+        }
+    }
+
+    private Task RestoreDatabase() => RunOperation(async () =>
+    {
+        if (_file is null)
+        {
+            return;
+        }
+
+        var result = await DialogService.ShowMessageBoxAsync("Are you sure?", "This will delete any existing data and replace it with the file you have uploaded. Make sure you keep a backup of the data you have before performing this operation.", "Restore", "Cancel");
+        if (result != true)
+        {
+            return;
+        }
+
+        await using var stream = _file.OpenReadStream(MaxBackupBytes);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        if (buffer.Length != _file.Size)
+        {
+            throw new IOException("The selected backup was not read completely.");
+        }
+
+        if (!await SteelCityAIBuildathonDbContextFactory.ManualRestore(buffer.ToArray()))
+        {
+            _error = "The database could not be restored. Check that you selected a valid database backup and try again.";
+            return;
+        }
+        NavigationManager.NavigateTo("settings", true);
+    }, "The database could not be restored. Choose the backup again to retry.");
+
+    private async Task RunOperation(Func<Task> operation, string errorMessage)
+    {
+        if (_isBusy)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await operation();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Offline data operation failed");
+            _error = exception is IOException ? exception.Message : errorMessage;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+}

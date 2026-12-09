@@ -1,0 +1,102 @@
+# Reference only. See README.md for the required protected environment and IIS setup.
+name: Deploy IIS reference
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_run_id:
+        description: 'Successful Publish web reference run ID in this repository'
+        required: true
+        type: string
+      environment:
+        description: 'Preconfigured protected environment with IIS_SITE and IIS_APPLICATION variables'
+        required: true
+        type: environment
+      runner_label:
+        description: 'Dedicated label of the trusted Windows IIS runner for this environment'
+        required: true
+        type: string
+      confirm_deployment:
+        description: 'Confirm that the selected artifact may overwrite this IIS application'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+
+concurrency:
+  group: deploy-iis-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_deployment }}
+    environment: ${{ inputs.environment }}
+    runs-on: [self-hosted, Windows, '${{ inputs.runner_label }}']
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # No repository checkout or downloaded script is executed on the IIS host.
+      - name: Verify selected publish run
+        env:
+          RUN_ID: ${{ inputs.publish_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:RUN_ID -notmatch '^[1-9][0-9]*$') {
+              throw 'Provide the numeric run ID from the publish workflow URL.'
+          }
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID"
+          $run = Invoke-RestMethod -Uri $uri -Headers $headers
+          if ($run.path -ne '.github/workflows/publish-web.yml' -or
+              $run.event -ne 'workflow_dispatch' -or $run.conclusion -ne 'success' -or
+              $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) {
+              throw 'Select a successful manual run of .github/workflows/publish-web.yml.'
+          }
+          Write-Host "Selected commit: $($run.head_sha) on $($run.head_branch)"
+
+      - name: Download selected static site
+        uses: actions/download-artifact@v8
+        with:
+          name: web-site
+          path: ${{ runner.temp }}/iis-web-${{ github.run_id }}
+          run-id: ${{ inputs.publish_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Copy to existing IIS application
+        env:
+          IIS_SITE: ${{ vars.IIS_SITE }}
+          IIS_APPLICATION: ${{ vars.IIS_APPLICATION }}
+          ARTIFACT_PATH: ${{ runner.temp }}/iis-web-${{ github.run_id }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:IIS_SITE) -or
+              $env:IIS_APPLICATION -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+              throw 'Set IIS_SITE and a single-subdirectory IIS_APPLICATION in the protected environment.'
+          }
+          $indexPath = Join-Path $env:ARTIFACT_PATH 'wwwroot/index.html'
+          $index = Get-Content -LiteralPath $indexPath -Raw
+          if (-not $index.Contains("<base href=`"/$env:IIS_APPLICATION/`" />")) {
+              throw 'The published base path must match the configured IIS application.'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $env:ARTIFACT_PATH 'web.config'))) {
+              throw 'The static site artifact must contain the published IIS web.config.'
+          }
+          # WebAdministration is a Windows PowerShell module on the IIS host.
+          Import-Module WebAdministration -UseWindowsPowerShell
+          $app = @(Get-WebApplication -Site $env:IIS_SITE |
+              Where-Object Path -CEQ "/$env:IIS_APPLICATION")
+          if ($app.Count -ne 1) {
+              throw 'Configure exactly one matching IIS application before deployment.'
+          }
+          $destination = [Environment]::ExpandEnvironmentVariables($app[0].PhysicalPath)
+          if (-not (Test-Path -LiteralPath $destination -PathType Container)) {
+              throw 'The configured IIS physical directory must already exist.'
+          }
+          & robocopy $env:ARTIFACT_PATH $destination /E /XJ /R:2 /W:2
+          if ($LASTEXITCODE -ge 8) {
+              throw "IIS file copy failed with code $LASTEXITCODE."
+          }
+          exit 0
