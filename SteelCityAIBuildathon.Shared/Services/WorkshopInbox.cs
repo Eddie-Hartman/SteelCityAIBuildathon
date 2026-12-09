@@ -1,6 +1,6 @@
 namespace SteelCityAIBuildathon.Shared.Services;
 
-internal sealed record WorkshopMessage(int Id, string Channel, string Subject, string Body, string Queue, string ReviewNote, string Draft);
+internal sealed record WorkshopMessage(int Id, string Channel, string Subject, string Body, string Queue, string ReviewNote, string Draft, bool Reviewed = false);
 
 internal static class WorkshopInbox
 {

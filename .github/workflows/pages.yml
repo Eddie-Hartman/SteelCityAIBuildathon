@@ -34,6 +34,10 @@ jobs:
       - name: Prepare static site
         run: |
           cp artifacts/web/wwwroot/index.html artifacts/web/wwwroot/404.html
+          for route in operations workshop-data wanda-inbox settings; do
+            mkdir -p "artifacts/web/wwwroot/$route"
+            cp artifacts/web/wwwroot/index.html "artifacts/web/wwwroot/$route/index.html"
+          done
           touch artifacts/web/wwwroot/.nojekyll
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

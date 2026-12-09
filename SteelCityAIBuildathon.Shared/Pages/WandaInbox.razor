@@ -50,7 +50,7 @@
                                        Color="@(_selected.Id == message.Id ? Color.Primary : Color.Default)"
                                        aria-pressed="@(_selected.Id == message.Id ? "true" : "false")"
                                        OnClick="@(() => Select(message))">
-                                @if (_reviewed.Contains(message.Id))
+                                @if (message.Reviewed)
                                 {
                                     <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Class="me-1" />
                                 }
@@ -74,8 +74,8 @@
                     <MudTextField T="string" @key="_selected.Id" @bind-Value="_draft" Immediate="true" Lines="5"
                                   Label="Editable draft" Variant="Variant.Outlined" />
                     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_reviewed.Contains(_selected.Id))"
-                                   OnClick="MarkReviewed">Mark reviewed</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@((_savingReview || (_selected.Reviewed && _draft == _selected.Draft)))"
+                                   OnClick="MarkReviewedAsync">@(_selected.Reviewed ? (_draft == _selected.Draft ? "Reviewed" : "Save reviewed draft") : "Mark reviewed")</MudButton>
                         <MudButton Variant="Variant.Outlined" Disabled="@(string.IsNullOrWhiteSpace(_draft))"
                                    OnClick="@(() => CopyAsync(_draft, "Draft copied."))">Copy draft</MudButton>
                         <MudButton Variant="Variant.Text" OnClick="@(() => CopyAsync(WorkshopInbox.CreateAiPrompt(_selected), "AI prompt copied. Paste it into your preferred AI tool."))">Copy AI prompt</MudButton>
@@ -92,12 +92,12 @@
 @code {
     private const string All = "All";
     private static readonly string[] Queues = [All, WorkshopInbox.Routine, WorkshopInbox.Review, WorkshopInbox.Operations];
-    private readonly HashSet<int> _reviewed = [];
     private readonly Dictionary<int, string> _edits = [];
     private List<WorkshopMessage> _messages = [];
     private WorkshopMessage? _selected;
     private bool _loaded;
     private bool _loadError;
+    private bool _savingReview;
     private string _queue = All;
     private string _draft = "";
     private string _status = "";
@@ -144,14 +144,37 @@
         }
         _selected = message;
         _draft = _edits.GetValueOrDefault(message.Id, message.Draft);
-        _status = _reviewed.Contains(message.Id) ? "Reviewed in this session. Nothing was sent." : "";
+        _status = message.Reviewed ? "Reviewed and saved in this browser. Nothing was sent." : "";
     }
 
-    private void MarkReviewed()
+    private async Task MarkReviewedAsync()
     {
-        if (_selected is not { } current) return;
-        _reviewed.Add(current.Id);
-        _status = "Reviewed in this session. Nothing was sent.";
+        if (_savingReview || _selected is not { } current || (current.Reviewed && _draft == current.Draft))
+        {
+            return;
+        }
+
+        _savingReview = true;
+        var updated = current with { Reviewed = true, Draft = _draft };
+        try
+        {
+            var next = _messages.Select(m => m.Id == current.Id ? updated : m).ToList();
+            await WorkshopStore.SaveMessagesAsync(JS, next);
+            _messages = next;
+            if (_selected?.Id == current.Id)
+            {
+                _selected = updated;
+                _status = "Reviewed and saved in this browser. Nothing was sent.";
+            }
+        }
+        catch (JSException)
+        {
+            _status = "Review wasn’t saved. Check browser storage and try again.";
+        }
+        finally
+        {
+            _savingReview = false;
+        }
     }
 
     private async Task CopyAsync(string value, string success)
