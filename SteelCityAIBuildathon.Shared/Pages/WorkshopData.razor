@@ -86,9 +86,16 @@
             <MudSimpleTable Dense="true" Hover="true" Striped="true">
                 @if (_showMessages)
                 {
-                    <thead><tr><th scope="col">Subject</th><th scope="col">Channel</th><th scope="col">Queue</th><th scope="col">Actions</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <WorkshopSortHeader Column="subject" Label="Subject" ActiveColumn="@_messageSort.Column" Descending="@_messageSort.Descending" Changed="@_messageSort.Select" />
+                            <WorkshopSortHeader Column="channel" Label="Channel" ActiveColumn="@_messageSort.Column" Descending="@_messageSort.Descending" Changed="@_messageSort.Select" />
+                            <WorkshopSortHeader Column="queue" Label="Queue" ActiveColumn="@_messageSort.Column" Descending="@_messageSort.Descending" Changed="@_messageSort.Select" />
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                    @foreach (var item in _messages.Where(m => Match(m.Subject) || Match(m.Body)))
+                    @foreach (var item in SortedMessages)
                     {
                         <tr @key="item.Id">
                             <td>@item.Subject</td><td>@item.Channel</td><td>@item.Queue</td>
@@ -102,9 +109,19 @@
                 }
                 else
                 {
-                    <thead><tr><th scope="col">Order</th><th scope="col">Date</th><th scope="col">Product</th><th scope="col">Qty</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <WorkshopSortHeader Column="order" Label="Order" ActiveColumn="@_orderSort.Column" Descending="@_orderSort.Descending" Changed="@_orderSort.Select" />
+                            <WorkshopSortHeader Column="date" Label="Date" ActiveColumn="@_orderSort.Column" Descending="@_orderSort.Descending" Changed="@_orderSort.Select" />
+                            <WorkshopSortHeader Column="product" Label="Product" ActiveColumn="@_orderSort.Column" Descending="@_orderSort.Descending" Changed="@_orderSort.Select" />
+                            <WorkshopSortHeader Column="quantity" Label="Qty" ActiveColumn="@_orderSort.Column" Descending="@_orderSort.Descending" Changed="@_orderSort.Select" />
+                            <WorkshopSortHeader Column="total" Label="Total" ActiveColumn="@_orderSort.Column" Descending="@_orderSort.Descending" Changed="@_orderSort.Select" />
+                            <WorkshopSortHeader Column="status" Label="Status" ActiveColumn="@_orderSort.Column" Descending="@_orderSort.Descending" Changed="@_orderSort.Select" />
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                    @foreach (var item in _orders.Where(o => Match(o.Id) || Match(o.Product) || Match(o.Status)))
+                    @foreach (var item in SortedOrders)
                     {
                         <tr @key="item.Id">
                             <td>@item.Id</td><td>@item.Date</td><td>@item.Product</td><td>@item.Quantity</td><td>@item.Total.ToString("C", UsCulture)</td><td>@item.Status</td>
@@ -157,6 +174,15 @@
             _error = "Workshop data couldn’t be opened in this browser. Check that browser storage is available.";
         }
     }
+
+    private readonly WorkshopSort _orderSort = new();
+    private readonly WorkshopSort _messageSort = new();
+
+    private IEnumerable<WorkshopOrder> SortedOrders =>
+        _orderSort.Apply(_orders.Where(o => Match(o.Id) || Match(o.Product) || Match(o.Status)), WorkshopSort.OrderKey);
+
+    private IEnumerable<WorkshopMessage> SortedMessages =>
+        _messageSort.Apply(_messages.Where(m => Match(m.Subject) || Match(m.Body)), WorkshopSort.MessageKey);
 
     private bool Match(string value) => string.IsNullOrWhiteSpace(_search) ||
         value.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);

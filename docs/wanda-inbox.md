@@ -19,3 +19,5 @@ To measure time saved, compare time spent handling the same set with and without
 ## Operations dashboard
 
 Only New and Preparing orders are in the packing queue. The historical import already shipped; add a new workshop order to try it. Product totals convert pouches to treats using 12 per single-flavor pouch and four of each flavor per Party Pooch. Copy a list or advance an order from New to Preparing and then Shipped. These are browser-local records, not shipping actions. The review section shows messages assigned to Wanda that have not been marked reviewed.
+
+Select a column header to sort orders, messages, or the packing queue. Select it again to reverse the order. Searching and sorting work together.
