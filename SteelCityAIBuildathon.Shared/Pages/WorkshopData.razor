@@ -1,5 +1,6 @@
 @page "/workshop-data"
 @inject IJSRuntime JS
+@inject IDownloadFile DownloadFile
 @using System.Globalization
 @using System.Text.Json
 
@@ -81,7 +82,12 @@
             </MudStack>
         }
 
-        <MudTextField T="string" Label="@(_showMessages ? "Search messages" : "Search orders")" @bind-Value="_search" Immediate="true" Clearable="true" />
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+            <MudTextField T="string" Label="@(_showMessages ? "Search messages" : "Search orders")" @bind-Value="_search" Immediate="true" Clearable="true" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download"
+                       Disabled="@(_exporting || (_showMessages ? !SortedMessages.Any() : !SortedOrders.Any()))"
+                       OnClick="ExportExcelAsync">Export to Excel</MudButton>
+        </MudStack>
         <div style="max-height: 28rem; overflow: auto;">
             <MudSimpleTable Dense="true" Hover="true" Striped="true">
                 @if (_showMessages)
@@ -160,6 +166,7 @@
     private bool _showMessages;
     private bool _ready;
     private bool _saving;
+    private bool _exporting;
 
     protected override async Task OnInitializedAsync()
     {
@@ -183,6 +190,33 @@
 
     private IEnumerable<WorkshopMessage> SortedMessages =>
         _messageSort.Apply(_messages.Where(m => Match(m.Subject) || Match(m.Body)), WorkshopSort.MessageKey);
+
+    private async Task ExportExcelAsync()
+    {
+        if (_exporting)
+        {
+            return;
+        }
+
+        _exporting = true;
+        var messages = _showMessages;
+        _error = null;
+        _notice = "";
+        try
+        {
+            var workbook = messages ? WorkshopExcelExport.Messages(SortedMessages) : WorkshopExcelExport.Orders(SortedOrders);
+            await DownloadFile.DownloadFile(workbook, messages ? "salty-pawz-messages.xlsx" : "salty-pawz-orders.xlsx");
+            _notice = "Excel file downloaded.";
+        }
+        catch (Exception ex) when (ex is JSException or IOException)
+        {
+            _error = "Excel download failed. Check your browser’s download settings and try again.";
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
 
     private bool Match(string value) => string.IsNullOrWhiteSpace(_search) ||
         value.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
