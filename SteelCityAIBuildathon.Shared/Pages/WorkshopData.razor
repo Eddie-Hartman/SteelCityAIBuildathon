@@ -1,0 +1,340 @@
+@page "/workshop-data"
+@inject IJSRuntime JS
+@using System.Globalization
+@using System.Text.Json
+
+<PageTitle>Orders &amp; Messages | Salty Pawz</PageTitle>
+
+<MudStack Spacing="3" Class="py-4">
+    <MudText Typo="Typo.h4" HtmlTag="h1">Orders &amp; Messages</MudText>
+    <MudText>Edit workshop records in this browser. Nothing syncs to Etsy, email, or other devices.</MudText>
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+    }
+    <div role="status">@_notice</div>
+    @if (_ready)
+    {
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="@(!_showMessages ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="@(() => View(false))">Orders (@_orders.Count)</MudButton>
+            <MudButton Variant="@(_showMessages ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="@(() => View(true))">Messages (@_messages.Count)</MudButton>
+        </MudStack>
+
+        @if (_showMessages)
+        {
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewMessage">New message</MudButton>
+                <MudButton Href="wanda-inbox">Open Wanda’s Inbox</MudButton>
+            </MudStack>
+            @if (_message is not null)
+            {
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.h6" HtmlTag="h2">@(_message.Id == 0 ? "New message" : "Edit message")</MudText>
+                    <MudTextField T="string" Label="Subject" @bind-Value="_message.Subject" MaxLength="160" Immediate="true" />
+                    <MudTextField T="string" Label="Message body" @bind-Value="_message.Body" MaxLength="2000" Lines="3" Immediate="true" />
+                    <MudSelect T="string" Label="Channel" @bind-Value="_message.Channel">
+                        @foreach (var option in Channels) { <MudSelectItem Value="@option">@option</MudSelectItem> }
+                    </MudSelect>
+                    <MudSelect T="string" Label="Queue" @bind-Value="_message.Queue">
+                        @foreach (var option in Queues) { <MudSelectItem Value="@option">@option</MudSelectItem> }
+                    </MudSelect>
+                    <MudTextField T="string" Label="Review note" @bind-Value="_message.Note" MaxLength="500" Immediate="true" />
+                    <MudTextField T="string" Label="Draft reply" @bind-Value="_message.Draft" MaxLength="2000" Lines="2" Immediate="true" />
+                    <MudStack Row="true" Class="mt-3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_saving" OnClick="SaveMessageAsync">Save message</MudButton>
+                        <MudButton Disabled="@_saving" OnClick="CancelEdit">Cancel</MudButton>
+                    </MudStack>
+                </MudPaper>
+            }
+        }
+        else
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Style="align-self: flex-start;" OnClick="NewOrder">New order</MudButton>
+            @if (_order is not null)
+            {
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.h6" HtmlTag="h2">@(_order.OriginalId is null ? "New order" : "Edit order")</MudText>
+                    <MudTextField T="string" Label="Order number" @bind-Value="_order.Id" MaxLength="40" Immediate="true" />
+                    <MudTextField T="string" Label="Order date (YYYY-MM-DD)" @bind-Value="_order.Date" MaxLength="10" Immediate="true" />
+                    <MudSelect T="string" Label="Product" Value="@_order.Product" ValueChanged="SetProduct">
+                        @foreach (var option in Products.Keys) { <MudSelectItem Value="@option">@option</MudSelectItem> }
+                    </MudSelect>
+                    <MudNumericField T="int" Label="Quantity" @bind-Value="_order.Quantity" Min="1" Max="100000" Immediate="true" />
+                    <MudNumericField T="decimal" Label="Unit price (USD)" @bind-Value="_order.UnitPrice" Min="0" Max="100000" Step="0.01m" Immediate="true" />
+                    <MudSelect T="string" Label="Status" @bind-Value="_order.Status">
+                        @foreach (var option in Statuses) { <MudSelectItem Value="@option">@option</MudSelectItem> }
+                    </MudSelect>
+                    <MudStack Row="true" Class="mt-3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_saving" OnClick="SaveOrderAsync">Save order</MudButton>
+                        <MudButton Disabled="@_saving" OnClick="CancelEdit">Cancel</MudButton>
+                    </MudStack>
+                </MudPaper>
+            }
+        }
+
+        @if (_delete is not null)
+        {
+            <MudAlert Severity="Severity.Warning">Delete @_delete from this browser? This cannot be undone.</MudAlert>
+            <MudStack Row="true">
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@_saving" OnClick="DeleteAsync">Confirm delete</MudButton>
+                <MudButton Disabled="@_saving" OnClick="@(() => _delete = null)">Keep record</MudButton>
+            </MudStack>
+        }
+
+        <MudTextField T="string" Label="@(_showMessages ? "Search messages" : "Search orders")" @bind-Value="_search" Immediate="true" Clearable="true" />
+        <div style="max-height: 28rem; overflow: auto;">
+            <MudSimpleTable Dense="true" Hover="true" Striped="true">
+                @if (_showMessages)
+                {
+                    <thead><tr><th scope="col">Subject</th><th scope="col">Channel</th><th scope="col">Queue</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in _messages.Where(m => Match(m.Subject) || Match(m.Body)))
+                    {
+                        <tr @key="item.Id">
+                            <td>@item.Subject</td><td>@item.Channel</td><td>@item.Queue</td>
+                            <td>
+                                <MudButton Size="Size.Small" OnClick="@(() => EditMessage(item))" aria-label="@($"Edit {item.Subject}")">Edit</MudButton>
+                                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => AskDelete(item.Id.ToString(CultureInfo.InvariantCulture), item.Subject))" aria-label="@($"Delete {item.Subject}")">Delete</MudButton>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+                else
+                {
+                    <thead><tr><th scope="col">Order</th><th scope="col">Date</th><th scope="col">Product</th><th scope="col">Qty</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in _orders.Where(o => Match(o.Id) || Match(o.Product) || Match(o.Status)))
+                    {
+                        <tr @key="item.Id">
+                            <td>@item.Id</td><td>@item.Date</td><td>@item.Product</td><td>@item.Quantity</td><td>@item.Total.ToString("C", UsCulture)</td><td>@item.Status</td>
+                            <td>
+                                <MudButton Size="Size.Small" OnClick="@(() => EditOrder(item))" aria-label="@($"Edit {item.Id}")">Edit</MudButton>
+                                <MudButton Size="Size.Small" Color="Color.Error" OnClick="@(() => AskDelete(item.Id, item.Id))" aria-label="@($"Delete {item.Id}")">Delete</MudButton>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                }
+            </MudSimpleTable>
+        </div>
+    }
+</MudStack>
+
+@code {
+    private static readonly CultureInfo UsCulture = CultureInfo.GetCultureInfo("en-US");
+    private static readonly Dictionary<string, decimal> Products = new()
+    {
+        ["Party Pooch"] = 20m, ["Lamb Lovies"] = 24m, ["Chicken Cuties"] = 15m, ["Bison Bites"] = 21m
+    };
+    private static readonly string[] Statuses = ["New", "Preparing", "Shipped", "Cancelled"];
+    private static readonly string[] Channels = ["Etsy", "Email", "Text"];
+    private static readonly string[] Queues = [WorkshopInbox.Routine, WorkshopInbox.Review, WorkshopInbox.Operations];
+
+    private List<WorkshopOrder> _orders = [];
+    private List<WorkshopMessage> _messages = [];
+    private OrderEdit? _order;
+    private MessageEdit? _message;
+    private string? _delete;
+    private string? _deleteId;
+    private string? _search;
+    private string? _error;
+    private string _notice = "";
+    private bool _showMessages;
+    private bool _ready;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _orders = await WorkshopStore.ReadOrdersAsync(JS);
+            _messages = await WorkshopStore.ReadMessagesAsync(JS);
+            _ready = true;
+        }
+        catch (Exception ex) when (ex is JSException or JsonException)
+        {
+            _error = "Workshop data couldn’t be opened in this browser. Check that browser storage is available.";
+        }
+    }
+
+    private bool Match(string value) => string.IsNullOrWhiteSpace(_search) ||
+        value.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private void View(bool showMessages)
+    {
+        if (_saving) return;
+        _showMessages = showMessages;
+        _search = null;
+        CancelEdit();
+    }
+
+    private void CancelEdit()
+    {
+        if (_saving) return;
+        _order = null;
+        _message = null;
+        _delete = null;
+        _deleteId = null;
+        _error = null;
+        _notice = "";
+    }
+
+    private void NewOrder() => EditOrder(null);
+    private void EditOrder(WorkshopOrder? item)
+    {
+        if (_saving) return;
+        CancelEdit();
+        _order = item is null ? new() : new()
+        {
+            OriginalId = item.Id, Id = item.Id, Date = item.Date, Product = item.Product,
+            Quantity = item.Quantity, UnitPrice = item.UnitPrice, Status = item.Status
+        };
+    }
+
+    private void NewMessage() => EditMessage(null);
+    private void EditMessage(WorkshopMessage? item)
+    {
+        if (_saving) return;
+        CancelEdit();
+        _message = item is null ? new() : new()
+        {
+            Id = item.Id, Subject = item.Subject, Body = item.Body, Channel = item.Channel,
+            Queue = item.Queue, Note = item.ReviewNote, Draft = item.Draft
+        };
+    }
+
+    private void SetProduct(string product)
+    {
+        if (_order is not null && Products.TryGetValue(product, out var price))
+        {
+            _order.Product = product;
+            _order.UnitPrice = price;
+        }
+    }
+
+    private async Task SaveOrderAsync()
+    {
+        if (_saving || _order is not { } edit) return;
+        var id = edit.Id.Trim();
+        var date = edit.Date.Trim();
+        if (id.Length is 0 or > 40 || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ||
+            !Products.ContainsKey(edit.Product) || !Statuses.Contains(edit.Status) || edit.Quantity is < 1 or > 100000 ||
+            edit.UnitPrice is < 0m or > 100000m || decimal.Round(edit.UnitPrice, 2) != edit.UnitPrice)
+        {
+            _error = "Enter an order number, a valid date, a product and status, a positive quantity, and a price with at most two decimals.";
+            return;
+        }
+        if (_orders.Any(o => o.Id != edit.OriginalId && o.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+        {
+            _error = "That order number already exists.";
+            return;
+        }
+        var next = new List<WorkshopOrder>(_orders);
+        var item = new WorkshopOrder(id, date, edit.Product, edit.Quantity, edit.UnitPrice, edit.Status);
+        if (edit.OriginalId is null) next.Insert(0, item);
+        else next[next.FindIndex(o => o.Id == edit.OriginalId)] = item;
+        await PersistAsync(async () =>
+        {
+            await WorkshopStore.SaveOrdersAsync(JS, next);
+            _orders = next;
+            _order = null;
+        }, $"Saved order {id}.");
+    }
+
+    private async Task SaveMessageAsync()
+    {
+        if (_saving || _message is not { } edit) return;
+        if (string.IsNullOrWhiteSpace(edit.Subject) || string.IsNullOrWhiteSpace(edit.Body) ||
+            !Channels.Contains(edit.Channel) || !Queues.Contains(edit.Queue))
+        {
+            _error = "Enter a subject and message, then select a channel and queue.";
+            return;
+        }
+        var next = new List<WorkshopMessage>(_messages);
+        var id = edit.Id == 0 ? next.Select(m => m.Id).DefaultIfEmpty(0).Max() + 1 : edit.Id;
+        var item = new WorkshopMessage(id, edit.Channel, edit.Subject.Trim(), edit.Body.Trim(), edit.Queue,
+            string.IsNullOrWhiteSpace(edit.Note) ? "Review the facts and check the reply before using it." : edit.Note.Trim(), edit.Draft.Trim());
+        if (edit.Id == 0) next.Insert(0, item);
+        else next[next.FindIndex(m => m.Id == id)] = item;
+        await PersistAsync(async () =>
+        {
+            await WorkshopStore.SaveMessagesAsync(JS, next);
+            _messages = next;
+            _message = null;
+        }, "Saved message.");
+    }
+
+    private void AskDelete(string id, string caption)
+    {
+        if (_saving) return;
+        CancelEdit();
+        _deleteId = id;
+        _delete = caption;
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_saving || _deleteId is not { } id) return;
+        await PersistAsync(async () =>
+        {
+            if (_showMessages)
+            {
+                var itemId = int.Parse(id, CultureInfo.InvariantCulture);
+                var next = _messages.Where(m => m.Id != itemId).ToList();
+                await WorkshopStore.SaveMessagesAsync(JS, next);
+                _messages = next;
+            }
+            else
+            {
+                var next = _orders.Where(o => o.Id != id).ToList();
+                await WorkshopStore.SaveOrdersAsync(JS, next);
+                _orders = next;
+            }
+            _delete = null;
+            _deleteId = null;
+        }, "Record deleted.");
+    }
+
+    private async Task PersistAsync(Func<Task> write, string success)
+    {
+        _saving = true;
+        _error = null;
+        _notice = "";
+        try
+        {
+            await write();
+            _notice = success;
+        }
+        catch (JSException)
+        {
+            _error = "The change wasn’t saved. Check browser storage and try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private sealed class OrderEdit
+    {
+        public string? OriginalId { get; init; }
+        public string Id { get; set; } = "";
+        public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        public string Product { get; set; } = "Party Pooch";
+        public int Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; } = 20m;
+        public string Status { get; set; } = "New";
+    }
+
+    private sealed class MessageEdit
+    {
+        public int Id { get; init; }
+        public string Subject { get; set; } = "";
+        public string Body { get; set; } = "";
+        public string Channel { get; set; } = "Etsy";
+        public string Queue { get; set; } = WorkshopInbox.Review;
+        public string Note { get; set; } = "";
+        public string Draft { get; set; } = "";
+    }
+}

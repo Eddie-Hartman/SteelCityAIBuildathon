@@ -1,5 +1,6 @@
 @page "/wanda-inbox"
 @inject IJSRuntime JS
+@using System.Text.Json
 
 <PageTitle>Wanda’s Inbox | Salty Pawz</PageTitle>
 
@@ -11,14 +12,25 @@
     </div>
 
     <MudAlert Severity="Severity.Info" Dense="true">
-        20 anonymized workshop messages. Drafts are examples, not live AI output. Nothing is sent or uploaded.
+        @_messages.Count workshop messages. Seeded drafts are examples, not live AI output. Nothing is sent or uploaded.
     </MudAlert>
 
+    @if (_loadError)
+    {
+        <MudAlert Severity="Severity.Error">Browser storage could not be opened.</MudAlert>
+    }
+    else if (_selected is null)
+    {
+        <MudText>@(_loaded ? "No messages. Add one in Orders & Messages." : "Loading messages…")</MudText>
+        <MudButton Href="workshop-data">Manage records</MudButton>
+    }
+    else
+    {
     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" aria-label="Filter messages">
         @foreach (var queue in Queues)
         {
             <MudButton Variant="@(_queue == queue ? Variant.Filled : Variant.Outlined)"
-                       Color="Color.Primary" aria-pressed="@(_queue == queue ? "true" : "false")"
+                       Color="Color.Primary" Disabled="@(Count(queue) == 0)" aria-pressed="@(_queue == queue ? "true" : "false")"
                        OnClick="@(() => Filter(queue))">
                 @queue · @Count(queue)
             </MudButton>
@@ -74,6 +86,7 @@
             </MudPaper>
         </MudItem>
     </MudGrid>
+    }
 </MudStack>
 
 @code {
@@ -81,28 +94,54 @@
     private static readonly string[] Queues = [All, WorkshopInbox.Routine, WorkshopInbox.Review, WorkshopInbox.Operations];
     private readonly HashSet<int> _reviewed = [];
     private readonly Dictionary<int, string> _edits = [];
-    private WorkshopMessage _selected = WorkshopInbox.Messages[0];
+    private List<WorkshopMessage> _messages = [];
+    private WorkshopMessage? _selected;
+    private bool _loaded;
+    private bool _loadError;
     private string _queue = All;
-    private string _draft = WorkshopInbox.Messages[0].Draft;
+    private string _draft = "";
     private string _status = "";
 
     private IEnumerable<WorkshopMessage> VisibleMessages =>
-        WorkshopInbox.Messages.Where(m => _queue == All || m.Queue == _queue);
+        _messages.Where(m => _queue == All || m.Queue == _queue);
 
-    private static int Count(string queue) => WorkshopInbox.Messages.Count(m => queue == All || m.Queue == queue);
+    private int Count(string queue) => _messages.Count(m => queue == All || m.Queue == queue);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _messages = await WorkshopStore.ReadMessagesAsync(JS);
+            if (_messages.FirstOrDefault() is { } initial)
+            {
+                Select(initial);
+            }
+        }
+        catch (Exception ex) when (ex is JSException or JsonException)
+        {
+            _loadError = true;
+        }
+        finally
+        {
+            _loaded = true;
+        }
+    }
 
     private void Filter(string queue)
     {
         _queue = queue;
-        if (!VisibleMessages.Contains(_selected))
+        if (!VisibleMessages.Contains(_selected) && VisibleMessages.FirstOrDefault() is { } first)
         {
-            Select(VisibleMessages.First());
+            Select(first);
         }
     }
 
     private void Select(WorkshopMessage message)
     {
-        _edits[_selected.Id] = _draft;
+        if (_selected is { } current)
+        {
+            _edits[current.Id] = _draft;
+        }
         _selected = message;
         _draft = _edits.GetValueOrDefault(message.Id, message.Draft);
         _status = _reviewed.Contains(message.Id) ? "Reviewed in this session. Nothing was sent." : "";
@@ -110,7 +149,8 @@
 
     private void MarkReviewed()
     {
-        _reviewed.Add(_selected.Id);
+        if (_selected is not { } current) return;
+        _reviewed.Add(current.Id);
         _status = "Reviewed in this session. Nothing was sent.";
     }
 
